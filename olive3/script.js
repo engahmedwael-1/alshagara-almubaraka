@@ -19522,3 +19522,25 @@ try {
   };
 } catch (_e98) {}
 /* === ZAIT_V96_FS_HOOK_END === */
+
+/* === ZAIT_V100_FS_HOOK_START === */
+try {
+  window.__V100_FS__ = {
+    db: typeof db !== 'undefined' ? db : window.db,
+    doc: typeof doc !== 'undefined' ? doc : null,
+    collection: typeof collection !== 'undefined' ? collection : null,
+    getDoc: typeof getDoc !== 'undefined' ? getDoc : null,
+    getDocs: typeof getDocs !== 'undefined' ? getDocs : null,
+    setDoc: typeof setDoc !== 'undefined' ? setDoc : null,
+    updateDoc: typeof updateDoc !== 'undefined' ? updateDoc : null,
+    addDoc: typeof addDoc !== 'undefined' ? addDoc : null,
+    onSnapshot: typeof onSnapshot !== 'undefined' ? onSnapshot : null,
+    increment: typeof increment !== 'undefined' ? increment : null,
+    query: typeof query !== 'undefined' ? query : null,
+    where: typeof where !== 'undefined' ? where : null
+  };
+  if (typeof adminOrdersArray !== 'undefined') window.adminOrdersArray = adminOrdersArray;
+  if (typeof products !== 'undefined') window.products = products;
+  if (typeof storeSettings !== 'undefined') window.storeSettings = storeSettings;
+} catch (_e100) {}
+/* === ZAIT_V100_FS_HOOK_END === */

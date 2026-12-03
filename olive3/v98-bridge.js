@@ -270,16 +270,16 @@
     var run = async function () {
       var okCore = false;
       for (var i = 0; i < ASSET_LIST.length; i++) {
-        var txt = await fetchAssetOfflineSafe(ASSET_LIST[i]);
+        await new Promise(function(r){setTimeout(r,450);}); var txt = await fetchAssetOfflineSafe(ASSET_LIST[i]);
         if (ASSET_LIST[i].key === "olive-games.js" && txt) okCore = true;
       }
       vaultReadyFlag = okCore;
       window.__V98_OFFLINE_READY__ = okCore;
     };
     if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(run, { timeout: 5000 });
+      window.requestIdleCallback(run, { timeout: 9000 });
     } else {
-      setTimeout(run, 4200);
+      setTimeout(run, 8000);
     }
   }
 
@@ -368,7 +368,7 @@
 
     // Force-register upgraded V98 Service Worker
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js?v=99", { scope: "/" }).catch(function () {});
+      navigator.serviceWorker.register("/sw.js?v=100", { scope: "/" }).catch(function () {});
     }
   }
 

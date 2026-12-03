@@ -1,9 +1,20 @@
-const SHELL_CACHE = 'zait-v99-shell';
-const IMG_CACHE = 'zait-v99-imgs';
-const GAMES_CACHE = 'zait-v99-games';
+const SHELL_CACHE = 'zait-v100-shell';
+const IMG_CACHE = 'zait-v100-imgs';
+const GAMES_CACHE = 'zait-v100-games';
 
-const SHELL_URLS = ['/', '/index.html', '/style.css', '/script.js', '/v98-bridge.js', '/manifest.json', '/offline.html', '/icon-192.png', '/1000392409.jpeg'];
-const GAMES_URLS = ['/olive-games.css', '/olive-games.js', '/olive-games-pack2.js', '/olive-games-pack3.js', '/olive-v99-engine.js', '/olive-games-pack4.js', '/olive-games-pack5.js', '/olive-quiz-bank.js'];
+// ONLY ultra-light essential shell files on install -> Page opens in a flash!
+const ESSENTIAL_URLS = [
+  '/',
+  '/index.html',
+  '/style.css',
+  '/v100-core.js',
+  '/v100-external-orders.js',
+  '/v98-bridge.js',
+  '/manifest.json',
+  '/offline.html',
+  '/icon-192.png',
+  '/1000392409.jpeg'
+];
 
 async function cleanRes(res) {
   if (!res) return null;
@@ -17,17 +28,10 @@ async function cleanRes(res) {
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
     const sc = await caches.open(SHELL_CACHE);
-    await Promise.allSettled(SHELL_URLS.map(async (u) => {
+    await Promise.allSettled(ESSENTIAL_URLS.map(async (u) => {
       try {
         const r = await fetch(u, { cache: 'reload' });
         if (r && r.ok) { const cl = await cleanRes(r); if (cl) await sc.put(u, cl); }
-      } catch (err) {}
-    }));
-    const gc = await caches.open(GAMES_CACHE);
-    await Promise.allSettled(GAMES_URLS.map(async (u) => {
-      try {
-        const r = await fetch(u, { cache: 'reload' });
-        if (r && r.ok) { const cl = await cleanRes(r); if (cl) await gc.put(u, cl); }
       } catch (err) {}
     }));
   })());
@@ -45,6 +49,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
+  // Never block live Firebase Auth/Firestore traffic
   if (
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('identitytoolkit.googleapis.com') ||
@@ -52,14 +57,14 @@ self.addEventListener('fetch', (e) => {
     url.hostname.includes('firebase.googleapis.com')
   ) return;
 
-  // 1. HTML Navigation: Network-first (2.2s timeout) -> clean cached index.html (ZERO ERR_FAILED!)
+  // 1. HTML Navigation: Fast 1.6s timeout -> instant cached shell (Zero wait & Zero ERR_FAILED!)
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
       const sc = await caches.open(SHELL_CACHE);
       try {
         const net = await Promise.race([
           fetch(req),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('t')), 2200))
+          new Promise((_, rej) => setTimeout(() => rej(new Error('t')), 1600))
         ]);
         if (net && net.ok) {
           const cl = await cleanRes(net.clone());
@@ -73,7 +78,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // 2. Images (Cloudinary + local): Instant Cache-First for lightning speed!
+  // 2. Images (Cloudinary WebP + local): Instant Cache-First (0ms repeat load!)
   if (req.destination === 'image' || url.hostname.includes('res.cloudinary.com') || /\.(png|jpe?g|webp|avif|gif|ico|svg)(\?|$)/i.test(url.pathname)) {
     e.respondWith((async () => {
       const ic = await caches.open(IMG_CACHE);
@@ -90,10 +95,10 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // 3. Games & Static JS/CSS: Instant Cache-First + silent background refresh (100% offline guaranteed!)
-  const isGameFile = /olive-games|olive-v99|olive-quiz-bank|v98-bridge/.test(url.pathname);
+  // 3. Games & Static CSS/JS: Instant Stale-While-Revalidate
+  const isGame = /olive-games|olive-v99|olive-quiz-bank|v98-bridge/.test(url.pathname);
   e.respondWith((async () => {
-    const cache = await caches.open(isGameFile ? GAMES_CACHE : SHELL_CACHE);
+    const cache = await caches.open(isGame ? GAMES_CACHE : SHELL_CACHE);
     const hit = (await cache.match(req, { ignoreSearch: true })) || (await caches.match(req, { ignoreSearch: true }));
     const bg = fetch(req).then(async (r) => {
       if (r && (r.ok || r.type === 'opaque')) {
