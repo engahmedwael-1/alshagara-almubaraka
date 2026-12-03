@@ -7,7 +7,6 @@ service cloud.firestore {
         request.auth.token.email == "mhmwdaltahrahmdwayl@gmail.com"
       );
     }
-
     function isActiveStaff() {
       return isSuperAdmin() || (
         request.auth != null &&
@@ -15,10 +14,19 @@ service cloud.firestore {
         get(/databases/$(database)/documents/staff_members/$(request.auth.token.email)).data.active == true
       );
     }
+    // numeric field may only grow by 0 or 1 (visit / usage counters)
+    function incOk(field) {
+      return !(field in request.resource.data) || !(field in resource.data)
+        || (request.resource.data[field] - resource.data[field] <= 1 && request.resource.data[field] >= resource.data[field]);
+    }
+    // numeric field may only go down or stay (stock)
+    function notUp(field) {
+      return !(field in request.resource.data) || !(field in resource.data)
+        || request.resource.data[field] <= resource.data[field];
+    }
 
-    // 1. إدارة الموظفين وسجلات الرقابة والمالية (للفريق والمدير فقط)
     match /staff_members/{email} {
-      allow read: if request.auth != null;
+      allow read: if isActiveStaff() || (request.auth != null && request.auth.token.email == email);
       allow create, delete: if isSuperAdmin();
       allow update: if isSuperAdmin() || (
         request.auth != null &&
@@ -34,37 +42,43 @@ service cloud.firestore {
     match /team_chat/{docId} { allow read, write: if isActiveStaff(); }
     match /shift_logs/{docId} { allow read, write: if isActiveStaff(); }
 
-    // 2. المنتجات: قراءة للجميع، وتعديل محدود للمخزون والتقييمات عند الشراء، وتحكم كامل للمدير
+    // Products: public read. Visitors can only LOWER stock, and only signed-in users can add reviews/questions.
     match /products/{docId} {
       allow read: if true;
       allow create, delete: if isActiveStaff();
       allow update: if isActiveStaff() || (
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'reviews', 'questionsList'])
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'reviews', 'questionsList']) &&
+        notUp('stock') &&
+        (request.auth != null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']))
       );
     }
 
-    // 3. الإعدادات والإحصائيات والتقييمات (منع مسح التقييمات أو تصفير الزيارات من الغرباء!)
     match /settings/{docId} {
       allow read: if true;
       allow create, delete: if isActiveStaff();
       allow update: if isActiveStaff()
         || (docId == "counters" && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastCustomerSeq', 'updatedAt']))
-        || (docId == "stats" && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalVisits', 'visits', 'todayVisits', 'todayKey', 'lastVisitAt']))
-        || (docId == "store_reviews" && request.auth != null);
+        || (docId == "stats"
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalVisits', 'visits', 'uniqueVisitors', 'dailyVisits', 'todayVisits', 'todayKey', 'lastVisitAt'])
+            && incOk('totalVisits') && incOk('visits') && incOk('uniqueVisitors'))
+        // store reviews: a signed-in user may only ADD one review (never edit/delete others)
+        || (docId == "store_reviews" && request.auth != null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviews'])
+            && request.resource.data.reviews.size() == resource.data.reviews.size() + 1);
+      allow create: if isActiveStaff()
+        || (docId == "store_reviews" && request.auth != null && request.resource.data.reviews.size() == 1);
     }
 
-    // 4. كوبونات الخصم: قراءة للعملاء فقط، ومنع التعديل أو الحذف إلا للمدير
     match /promoCodes/{docId} {
       allow read: if true;
       allow create, delete: if isActiveStaff();
       allow update: if isActiveStaff() || (
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usageCount'])
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usageCount']) && incOk('usageCount')
       );
     }
 
-    // 5. الطلبات: إنشاء متاح للجميع، والقراءة والتعديل محمية (صاحب الطلب أو الإدارة فقط!)
     match /orders/{docId} {
-      allow create: if true;
+      allow create: if request.resource.data.size() < 80;
       allow read: if isActiveStaff() || (
         request.auth != null && (
           resource.data.userId == request.auth.uid ||
@@ -76,7 +90,6 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
-    // 6. المحادثات: محمية بصاحب المحادثة أو فريق الدعم فقط (مع السماح بطعون المحظورين appeal_)
     match /chats/{docId} {
       allow read, write: if isActiveStaff()
         || docId.matches('appeal_.*')
@@ -87,7 +100,18 @@ service cloud.firestore {
         ));
     }
 
-    // 7. بيانات العملاء: كل عميل يقرأ ويكتب حسابه فقط (والإدارة تقرأ الكل)
+    // One-time map-location links for external (WhatsApp) orders:
+    // anyone holding the link can read THAT token and submit once; only staff can list/create/delete.
+    match /loc_tokens/{token} {
+      allow get: if true;
+      allow list, create, delete: if isActiveStaff();
+      allow update: if isActiveStaff() || (
+        resource.data.used == false && resource.data.status == 'pending' &&
+        request.resource.data.used == true && request.resource.data.status == 'used' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'status', 'usedAt', 'location'])
+      );
+    }
+
     match /users/{userId} {
       allow read: if isActiveStaff() || (request.auth != null && request.auth.uid == userId);
       allow create, update: if isActiveStaff()
@@ -96,15 +120,13 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() || (request.auth != null && userId.matches('lead_.*'));
     }
 
-    // 8. رادار الزوار: تسجيل الزيارة متاح، وقراءة القائمة وحذفها للمدير فقط
     match /site_visitors/{visId} {
-      allow create, update: if true;
+      allow create, update: if request.resource.data.size() < 40;
       allow read, delete: if isActiveStaff();
     }
 
-    // 9. طلبات الاسترجاع والتنبيهات وعجلة الحظ
     match /return_requests/{docId} {
-      allow create: if true;
+      allow create: if request.resource.data.size() < 40;
       allow read: if isActiveStaff() || (request.auth != null && resource.data.userId == request.auth.uid);
       allow update, delete: if isActiveStaff();
     }
