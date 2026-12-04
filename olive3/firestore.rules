@@ -9,6 +9,9 @@ service cloud.firestore {
     }
     function isActiveStaff() {
       return isSuperAdmin() || (
+        request.auth != null && request.auth.token.email != null &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.token.email))
+      ) || (
         request.auth != null &&
         exists(/databases/$(database)/documents/staff_members/$(request.auth.token.email)) &&
         get(/databases/$(database)/documents/staff_members/$(request.auth.token.email)).data.active == true
